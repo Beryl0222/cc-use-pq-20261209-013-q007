@@ -17,7 +17,9 @@ export type Disposition =
   | "clouded"
   | "faint_trace"
   | "event_repeat"
-  | "event_conflict";
+  | "event_conflict"
+  | "occlusion_closed"
+  | "occlusion_disputed";
 
 type Sky = Extract<CaptureEntry, { type: "sky" }>;
 type Streak = Extract<CaptureEntry, { type: "streak" }>;
@@ -26,6 +28,9 @@ export interface Sighting {
   id: string;
   station: string;
   region: string;
+  /** 产生该痕迹的镜头；streak 未带 device 时回退到 open 登记的主设备。 */
+  device: string | null;
+  deviceSource: "streak" | "open" | "unknown";
   event: string;
   tick: number;
   azimuth: number;
@@ -92,11 +97,14 @@ function streakValue(record: Streak): string {
 
 function repeatedSightings(capture: Capture): Map<number, "event_repeat" | "event_conflict"> {
   const marks = new Map<number, "event_repeat" | "event_conflict">();
+  // 同一事件在不同镜头上的记录是同一物理站的多镜头目击，不是同镜重发/异文；
+  // 未携带 device 的旧记录仍按事件编号归组，保持既有判据。
   const events = new Map<string, Entry<Streak>[]>();
   for (const entry of captureEntries(capture, "streak")) {
-    const group = events.get(entry.record.event) ?? [];
+    const key = entry.record.event + "\u0000" + (entry.record.device ?? "");
+    const group = events.get(key) ?? [];
     group.push(entry);
-    events.set(entry.record.event, group);
+    events.set(key, group);
   }
   for (const group of events.values()) {
     if (group.length < 2) {
@@ -164,10 +172,18 @@ export function screen(capture: Capture, station: Station, plan: NightPlan): Scr
   const sightings = captureEntries(capture, "streak").map(({ record, evidence }) => {
     const time = mapTick(clock, record.tick);
     const coverage = sky.at(record.tick);
+    const device = record.device ?? capture.device ?? null;
+    const deviceSource: Sighting["deviceSource"] = record.device
+      ? "streak"
+      : capture.device
+        ? "open"
+        : "unknown";
     return {
       id: station.id + ":" + record.seq,
       station: station.id,
       region: station.region,
+      device,
+      deviceSource,
       event: record.event,
       tick: record.tick,
       azimuth: record.azimuth,

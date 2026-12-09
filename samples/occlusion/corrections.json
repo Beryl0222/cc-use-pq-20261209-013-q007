@@ -1,0 +1,14 @@
+[
+  {
+    "type": "correction",
+    "id": "Pine-COR-1",
+    "target": "Pine-OCC-1",
+    "station": "Pine",
+    "device": "cam-Pine",
+    "tick": 1500,
+    "endTick": 2500,
+    "action": "withdraw",
+    "officer": "校正员-台席",
+    "reason": "校正单：Pine-OCC-1 的关闭说法只在 cam-Pine 的 1500-2500 子时段无效；子时段之外与 Pine-OCC-2 的分歧仍待查，Pine-OCC-2 继续有效。"
+  }
+]

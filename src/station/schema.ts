@@ -4,6 +4,8 @@ export interface Station {
   maxClockErrorMs: number;
   minTrackPixels: number;
   windows: TimeSpan[];
+  /** 该物理站登记的镜头；缺省表示只有 open 记录里的主设备。 */
+  lenses?: string[];
 }
 
 export interface TimeSpan {
@@ -25,7 +27,7 @@ export type CaptureRecord =
   | { type: "open"; station: string; night: string; device: string }
   | { type: "sync"; seq: number; tick: number; utcMs: number; errorMs: number }
   | { type: "sky"; seq: number; tick: number; endTick: number; cloud: number; shutter: "open" | "closed" }
-  | { type: "streak"; seq: number; tick: number; event: string; azimuth: number; elevation: number; pixels: number; magnitude: number }
+  | { type: "streak"; seq: number; tick: number; event: string; azimuth: number; elevation: number; pixels: number; magnitude: number; device?: string }
   | { type: "close"; seq: number; tick: number };
 
 export type CaptureEntry = Exclude<CaptureRecord, { type: "open" }>;
@@ -66,7 +68,7 @@ export function label(value: unknown, name: string): string {
   return value;
 }
 
-function oneOf<T extends string>(value: unknown, choices: readonly T[], field: string): T {
+export function oneOf<T extends string>(value: unknown, choices: readonly T[], field: string): T {
   const selected = choices.find(choice => choice === value);
   if (selected === undefined) {
     throw new Error(field + " is unsupported");
@@ -88,7 +90,7 @@ function period(value: unknown, bounds: TimeSpan): TimeSpan {
 
 function parseStation(value: unknown, bounds: TimeSpan): Station {
   const row = object(value, "station");
-  fields(row, ["id", "region", "maxClockErrorMs", "minTrackPixels", "windows"], "station");
+  fields(row, ["id", "region", "maxClockErrorMs", "minTrackPixels", "windows", "lenses"], "station");
   if (!Array.isArray(row.windows) || row.windows.length === 0 || row.windows.length > 100) {
     throw new Error("station requires between one and one hundred watch windows");
   }
@@ -98,13 +100,23 @@ function parseStation(value: unknown, bounds: TimeSpan): Station {
       throw new Error("overlapping watch windows at " + row.id);
     }
   }
-  return {
+  const station: Station = {
     id: label(row.id, "station id"),
     region: label(row.region, "station region"),
     maxClockErrorMs: integer(row.maxClockErrorMs, "maxClockErrorMs", 1, 1000),
     minTrackPixels: integer(row.minTrackPixels, "minTrackPixels", 1, 10000),
     windows,
   };
+  if (row.lenses !== undefined) {
+    if (!Array.isArray(row.lenses) || row.lenses.length < 1 || row.lenses.length > 16) {
+      throw new Error("station lenses require between one and sixteen camera identifiers");
+    }
+    station.lenses = row.lenses.map(lens => label(lens, "lens"));
+    if (new Set(station.lenses).size !== station.lenses.length) {
+      throw new Error("station repeats a lens id at " + station.id);
+    }
+  }
+  return station;
 }
 
 export function parsePlan(value: unknown): NightPlan {
@@ -168,7 +180,7 @@ export function parseRecord(kind: number, value: unknown): CaptureRecord {
         shutter: oneOf<"open" | "closed">(row.shutter, ["open", "closed"], "shutter"),
       };
     case "streak":
-      fields(row, ["type", "seq", "tick", "event", "azimuth", "elevation", "pixels", "magnitude"], type);
+      fields(row, ["type", "seq", "tick", "event", "azimuth", "elevation", "pixels", "magnitude", "device"], type);
       return {
         type, seq, tick,
         event: label(row.event, "event"),
@@ -176,6 +188,7 @@ export function parseRecord(kind: number, value: unknown): CaptureRecord {
         elevation: finite(row.elevation, "elevation", -10, 90),
         pixels: integer(row.pixels, "pixels", 1, 100_000),
         magnitude: finite(row.magnitude, "magnitude", -40, 40),
+        ...(row.device === undefined ? {} : { device: label(row.device, "device") }),
       };
     case "close":
       fields(row, ["type", "seq", "tick"], type);

@@ -91,7 +91,7 @@ function* skyTimeline(capture: Capture, maxCloud: number): Iterable<SkyPeriod> {
   }
 }
 
-function safeUtc(
+export function safeTickSpan(
   clock: ClockMap, window: ClockWindow, from: number, until: number, maxErrorMs: number,
 ): TimeSpan | null {
   if (from >= until || window.state !== "calibrated") {
@@ -174,7 +174,7 @@ export function exposure(capture: Capture, station: Station, plan: NightPlan, cl
       }
       const from = Math.max(sky.from, band.left.tick);
       const until = Math.min(sky.until, band.right.tick);
-      const safe = safeUtc(clock, band, from, until, station.maxClockErrorMs);
+      const safe = safeTickSpan(clock, band, from, until, station.maxClockErrorMs);
       if (safe) {
         periods.push(safe);
       }

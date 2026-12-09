@@ -5,14 +5,18 @@ import { sha256 } from "../wire/frames.js";
 import type { Evidence } from "../station/ingest.js";
 import { fields, object, type NightPlan } from "../station/schema.js";
 import type { CaptureInput, NightReview } from "./night.js";
+import type { OcclusionBinding } from "../occlusion/overlay.js";
 
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) {
     return "[" + value.map(canonical).join(",") + "]";
   }
   if (value && typeof value === "object") {
-    return "{" + Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-      .map(([key, child]) => JSON.stringify(key) + ":" + canonical(child)).join(",") + "}";
+    return "{" + Object.entries(value)
+      .filter(([, child]) => child !== undefined)
+      .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      .map(([key, child]) => JSON.stringify(key) + ":" + canonical(child))
+      .join(",") + "}";
   }
   const token = JSON.stringify(value);
   if (token === undefined) {
@@ -30,13 +34,17 @@ export interface Edition {
   deskReview: { id: string; reason: string; members: string[] }[];
   scope: NightReview["counts"];
   exposure: NightReview["exposure"];
+  occlusion: OcclusionBinding | null;
   digest: string;
 }
+
+type ReviewWithOcclusion = NightReview & { occlusion?: { binding: OcclusionBinding } };
 
 export function makeEdition(plan: NightPlan, review: NightReview): Edition {
   if (review.night !== plan.night || review.status !== "ready") {
     throw new Error("publication requires all complete station captures for this night");
   }
+  const occlusion = (review as ReviewWithOcclusion).occlusion?.binding ?? null;
   const payload: Omit<Edition, "digest"> = {
     schema: 1,
     night: plan.night,
@@ -48,11 +56,12 @@ export function makeEdition(plan: NightPlan, review: NightReview): Edition {
       .map(({ id, reason, members }) => ({ id, reason, members })),
     scope: review.counts,
     exposure: review.exposure,
+    occlusion,
   };
   return { ...payload, digest: sha256(canonical(payload)) };
 }
 
-const EDITION_FIELDS = ["schema", "night", "planDigest", "sources", "confirmed", "deskReview", "scope", "exposure", "digest"];
+const EDITION_FIELDS = ["schema", "night", "planDigest", "sources", "confirmed", "deskReview", "scope", "exposure", "occlusion", "digest"];
 
 export function verifyEdition(raw: unknown, plan: NightPlan, review: NightReview): {
   verified: boolean;
@@ -80,18 +89,22 @@ export async function inspectEvidence(ref: Evidence, inputs: CaptureInput[]): Pr
   if (!source) {
     throw new Error("original capture not available for " + ref.station);
   }
-  const { from, to, sha256: expected } = ref.span;
+  return inspectSpanFile(ref.span, source.path);
+}
+
+export async function inspectSpanFile(span: Evidence["span"], path: string): Promise<string> {
+  const { from, to, sha256: expected } = span;
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from || to - from > 8300) {
     throw new Error("invalid evidence byte span");
   }
   const data = Buffer.alloc(to - from);
-  const file = await open(source.path, "r");
+  const file = await open(path, "r");
   try {
     let filled = 0;
     while (filled < data.length) {
       const { bytesRead } = await file.read(data, filled, data.length - filled, from + filled);
       if (bytesRead === 0) {
-        throw new Error("capture ends inside the evidence span");
+        throw new Error("source ends inside the evidence span");
       }
       filled += bytesRead;
     }
@@ -99,7 +112,7 @@ export async function inspectEvidence(ref: Evidence, inputs: CaptureInput[]): Pr
     await file.close();
   }
   if (sha256(data) !== expected) {
-    throw new Error("evidence bytes no longer match " + ref.station);
+    throw new Error("evidence bytes no longer match " + path);
   }
   return data.toString("hex");
 }

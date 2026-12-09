@@ -1,0 +1,35 @@
+[
+  {
+    "type": "occlusion",
+    "id": "Pine-OCC-1",
+    "station": "Pine",
+    "device": "cam-Pine",
+    "officer": "值班员-林",
+    "tick": 0,
+    "endTick": 10000,
+    "state": "closed",
+    "sentAtMs": 1800000001000
+  },
+  {
+    "type": "occlusion",
+    "id": "Pine-OCC-2",
+    "station": "Pine",
+    "device": "cam-Pine",
+    "officer": "值班员-周",
+    "tick": 0,
+    "endTick": 10000,
+    "state": "open",
+    "sentAtMs": 1800000002000
+  },
+  {
+    "type": "occlusion",
+    "id": "Pine-OCC-3",
+    "station": "Pine",
+    "device": "cam-Pine-2",
+    "officer": "值班员-林",
+    "tick": 0,
+    "endTick": 10000,
+    "state": "closed",
+    "sentAtMs": 1800000001500
+  }
+]
